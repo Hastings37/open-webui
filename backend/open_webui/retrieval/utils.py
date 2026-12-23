@@ -1148,6 +1148,18 @@ def get_embedding_function(
             azure_api_version=azure_api_version,
         )
 
+        if embedding_engine == 'ollama' and os.getenv('OWUI_RECOVER_EMBEDDINGS') == '1':
+            from open_webui.retrieval.embedding_recovery import recover_embeddings
+
+            raw_embed = embedding_function
+
+            async def embedding_function(query, prefix=None, user=None):
+                single = isinstance(query, str)
+                rows = await recover_embeddings(
+                    [query] if single else query, lambda texts: raw_embed(texts, prefix=prefix, user=user)
+                )
+                return rows[0] if single else rows
+
         async def async_embedding_function(query, prefix=None, user=None):
             if isinstance(query, list):
                 # Create batches

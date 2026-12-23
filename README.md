@@ -1,5 +1,9 @@
 <h2>Open WebUI</h2>
 
+> **Agent routing & retrieval extensions** · [Setup, architecture and offline tests](docs/agent-routing.md) · [中文说明](docs/agent-routing.md#中文速览)
+>
+> This fork adds opt-in turn routing, access-checked figure previews and bounded recovery for invalid embeddings. All three are disabled by default.
+
 <p>Open WebUI is <a href="https://docs.openwebui.com/"><strong>a home for AI</strong></a>: an extensible, easy-to-use, self-hosted platform built to run entirely offline. Connect local models through Ollama or use OpenAI-compatible APIs for local and cloud models.</p>
 
 [English](README.md) |

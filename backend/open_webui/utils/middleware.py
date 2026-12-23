@@ -53,6 +53,7 @@ from open_webui.models.config import Config
 from open_webui.models.folders import Folders
 from open_webui.models.models import Models
 from open_webui.models.users import UserModel, Users
+from open_webui.retrieval.figure_index import with_previews
 from open_webui.retrieval.utils import filter_source_metadata, get_sources_from_items
 from open_webui.routers.images import (
     CreateImageForm,
@@ -668,7 +669,9 @@ async def apply_source_context_to_messages(
         )
 
 
-async def tool_result_with_citations(name, params, result, tool, model, source_ids, user_message, event_emitter) -> str:
+async def tool_result_with_citations(
+    name, params, result, tool, model, source_ids, user_message, event_emitter, request=None, user=None
+) -> str:
     content = tool_result_content(result)
     capabilities = model.get('info', {}).get('meta', {}).get('capabilities') or {}
     if not capabilities.get('citations', True) or name not in CITATION_TOOL_NAMES or not result:
@@ -679,7 +682,10 @@ async def tool_result_with_citations(name, params, result, tool, model, source_i
         log.exception(f'Error extracting citation source: {e}')
         return content
     if event_emitter:
-        for source in sources:
+        display = sources
+        if name in ('query_knowledge_files', 'query_chat_files') and request is not None:
+            display = await with_previews(request, user, sources, user_message)
+        for source in display:
             await event_emitter({'type': 'source', 'data': source})
     if sources:
         context = get_source_context(sources, source_ids, include_content=False).strip()
@@ -2069,6 +2075,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             form_data['model'] = selected_model_id
             metadata['selected_model_id'] = selected_model_id
 
+    read_route = metadata.get('intent_route') in ('read', 'fallback')
     payload_tools = form_data.get('tools', None)  # snapshot before filters
     form_data = apply_params_to_form_data(form_data, model)
     log.debug('form_data: %s', form_data)
@@ -2088,6 +2095,8 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         and metadata.get('params', {}).get('function_calling') != 'legacy'
         and (model.get('info', {}).get('meta', {}).get('capabilities') or {}).get('builtin_tools', True)
     )
+    if read_route:
+        use_builtin_tools = False
     metadata['include_file_context'] = bool(
         chat and chat.user_id == user.id and payload_tools is None and use_builtin_tools
     )
@@ -2158,6 +2167,13 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         await get_filter_functions(request, model, metadata.get('filter_ids', [])) if ENABLE_FUNCTIONS else []
     )
     event_emitter = await get_event_emitter(metadata)
+    if metadata.get('intent_route') and event_emitter:
+        description = {
+            'act': 'Tools · user permissions apply',
+            'read': 'Knowledge · read only',
+            'fallback': 'Routing unavailable · read only',
+        }[metadata['intent_route']]
+        await event_emitter({'type': 'status', 'data': {'action': 'intent_route', 'description': description, 'done': True}})
     initial_output = []
     # What the model is told is available, by the hidden tool that reports it; added after compaction, and only
     # when the history the model sees does not already end with the same manifest.
@@ -2376,6 +2392,15 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         except Exception as e:
             raise Exception(f'{e}')
 
+    if read_route:
+        from open_webui.utils.intent_router import restrict_read
+
+        restrict_read(form_data)
+        form_data['messages'] = add_or_update_system_message(
+            'Answer from the supplied sources and cite the supporting passages. '
+            'Identify missing evidence. Do not perform actions or claim to have run tools.',
+            form_data['messages'], append=True,
+        )
     features = form_data.pop('features', None) or {}
     extra_params['__features__'] = features
     if features:
@@ -2507,6 +2532,9 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     model_builtin_tools = model.get('info', {}).get('meta', {}).get('builtinTools') or {}
     skill_tools_enabled = payload_tools is None and use_builtin_tools and model_builtin_tools.get('skills', True)
 
+    if read_route:
+        skill_ids = []
+        activated_skill_ids = set()
     if skill_ids or (use_builtin_tools and model_builtin_tools.get('skills', True)):
         from open_webui.models.skills import Skills as SkillsModel
         from open_webui.utils.skill_files import format_skill_content, skill_overview
@@ -2923,7 +2951,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     ]
 
     if len(sources) > 0:
-        events.append({'sources': sources})
+        events.append({'sources': await with_previews(request, user, sources, user_message)})
 
     if model_knowledge:
         await event_emitter(
@@ -2964,6 +2992,11 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         except Exception as e:
             raise Exception(f'{e}')
 
+    if read_route:
+        restrict_read(form_data)
+        metadata.pop('tools', None)
+        form_data.pop('features', None)
+        form_data.pop('tools', None)
     metadata.pop('initial_output', None)
     form_data = normalize_messages_for_model(form_data)
 
@@ -3331,6 +3364,8 @@ async def resume_tool_calls(request, form_data, user, model, metadata, message) 
                 citation_source_ids,
                 get_last_user_message(form_data['messages']),
                 event_emitter,
+                request,
+                user,
             )
             output_parts = [{'type': 'input_text', 'text': content}]
             item['status'] = 'failed' if _is_tool_result_error(content) else 'completed'
@@ -6043,6 +6078,8 @@ async def streaming_chat_response_handler(response, ctx):
                                     citation_source_ids,
                                     user_message,
                                     event_emitter,
+                                    request,
+                                    user,
                                 ),
                                 **({'files': tool_result_files} if tool_result_files else {}),
                                 **({'embeds': tool_result_embeds} if tool_result_embeds else {}),

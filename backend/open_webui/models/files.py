@@ -447,6 +447,9 @@ class FilesTable:
             try:
                 await db.execute(delete(File).filter_by(id=id))
                 await db.commit()
+                from open_webui.retrieval.figure_index import forget
+
+                await forget(id)
 
                 return True
             except Exception:
@@ -457,6 +460,9 @@ class FilesTable:
             try:
                 await db.execute(delete(File))
                 await db.commit()
+                from open_webui.retrieval.figure_index import forget
+
+                await forget(None)
 
                 return True
             except Exception:

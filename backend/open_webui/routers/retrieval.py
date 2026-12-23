@@ -1698,6 +1698,7 @@ async def index_file(
             else:
                 await _validate_collection_access([collection_name], user, access_type='write')
             collection_names = [collection_name]
+            previews = None if form_data.collection_name and not form_data.content else []
 
             if form_data.content:
                 # Update the content in the file
@@ -1778,6 +1779,7 @@ async def index_file(
                         'client_ip': request.client.host if request.client else '',
                     }
                     docs = await loader.aload(file.filename, file.meta.get('content_type'), file_path)
+                    previews = getattr(loader, 'previews', [])
 
                     docs = [
                         Document(
@@ -1858,6 +1860,10 @@ async def index_file(
                     log.info('added %s items to collection %s', len(docs), collection_name)
 
                     if result:
+                        if previews is not None:
+                            from open_webui.retrieval import figure_index
+
+                            await figure_index.index(request, file.id, hash, previews, config, user)
                         # Fresh session for the final update.
                         async with get_async_db() as session:
                             await Files.update_file_metadata_by_id(

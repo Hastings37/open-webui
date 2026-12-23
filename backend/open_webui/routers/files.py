@@ -835,6 +835,20 @@ async def update_file_data_content_by_id(
 # Get File Content By Id
 
 
+@router.get('/{id}/figures/{key}')
+async def file_figure(id: str, key: str, user=Depends(get_verified_user)):
+    from fastapi.responses import Response
+    from open_webui.retrieval import figure_index
+
+    if figure_index.enabled():
+        version = await figure_index.readable(id, user)
+        if version:
+            jpeg = await asyncio.to_thread(figure_index.preview, figure_index.database(), id, version, key)
+            if jpeg:
+                return Response(jpeg, media_type='image/jpeg', headers={'Cache-Control': 'private, no-store'})
+    raise HTTPException(status_code=404, detail='Preview unavailable')
+
+
 @router.get('/{id}/content')
 async def get_file_content_by_id(
     id: str,

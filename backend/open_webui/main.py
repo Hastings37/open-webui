@@ -1643,10 +1643,12 @@ async def chat_completion(
         error_detail = None
         try:
             try:
+                previous_route = None
                 if is_saved_chat_id(metadata.get('chat_id')) and metadata.get('message_id'):
                     async with Chats.edit_message_output(metadata['chat_id'], metadata['message_id']) as message:
                         if message is not None:
                             response_meta = dict(message.get('meta') or {})
+                            previous_route = response_meta.get('intent_route')
                             # Continuations retain the original start, including approval pauses.
                             # A historical response without a recorded start remains unknown.
                             if not metadata.get('assistant_message_id'):
@@ -1654,6 +1656,16 @@ async def chat_completion(
                             response_meta.pop('response_ended_at', None)
                             message['meta'] = response_meta
                             message['done'] = False
+                from open_webui.utils.intent_router import branch_request, dispatch
+
+                model = await dispatch(request, form_data, user, metadata, model, previous_route)
+                if metadata.get('intent_route'):
+                    request = branch_request(request, metadata)
+                if metadata.get('intent_route') and is_saved_chat_id(metadata.get('chat_id')) and metadata.get('message_id'):
+                    async with Chats.edit_message_output(metadata['chat_id'], metadata['message_id']) as message:
+                        if message is not None:
+                            message['meta'] = {**(message.get('meta') or {}), 'intent_route': metadata['intent_route']}
+
                 target = (
                     model_info if form_data['model'] == model_id else await Models.get_model_by_id(form_data['model'])
                 )

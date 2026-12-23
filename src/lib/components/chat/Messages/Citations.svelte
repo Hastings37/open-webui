@@ -4,6 +4,7 @@
 	import { isValidHttpUrl } from '$lib/utils';
 
 	import CitationModal from './Citations/CitationModal.svelte';
+	import FigurePreview from './Citations/FigurePreview.svelte';
 
 	const i18n = getContext('i18n');
 
@@ -167,6 +168,14 @@
 	{showPercentage}
 	{showRelevance}
 />
+
+{#if !readOnly}
+	{#each sources ?? [] as source}
+		{#each Array.isArray(source?.figures) ? source.figures : [] as figure (figure.key)}
+			<FigurePreview {figure} />
+		{/each}
+	{/each}
+{/if}
 
 {#if citations.length > 0}
 	{@const urlCitations = citations.filter((c) => c?.source?.name?.startsWith('http'))}

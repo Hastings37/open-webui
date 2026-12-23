@@ -2,6 +2,7 @@ import asyncio
 import csv
 import logging
 import os
+import re
 import sys
 import zipfile
 
@@ -270,7 +271,7 @@ class DoclingLoader:
                     )
                 },
                 data={
-                    'image_export_mode': 'placeholder',
+                    'image_export_mode': 'embedded' if os.getenv('OWUI_FIGURE_CITATIONS') == '1' else 'placeholder',
                     'md_page_break_placeholder': page_break_marker,
                     'to_formats': ['md', 'json'],
                     # Keep Docling params as user-provided form values. Encoding nested
@@ -294,6 +295,28 @@ class DoclingLoader:
 
             document_data = result.get('document', {})
             md_content = document_data.get('md_content') or ''
+            if os.getenv('OWUI_FIGURE_CITATIONS') == '1':
+                from open_webui.retrieval.figure_index import decode_pictures
+
+                document = document_data.get('json_content') or {}
+                if not isinstance(document, dict):
+                    document = {}
+                try:
+                    self.previews = decode_pictures(document)
+                except Exception:
+                    log.warning('Cannot extract figure previews. Keeping document text.')
+                    self.previews = []
+                md_content = re.sub(r'!\[[^\]]*\]\(data:image/[^)]+\)', '', md_content, flags=re.I)
+                # Remove standalone generated descriptions, preserving captions and normal paragraphs.
+                descriptions = set()
+                for item in document.get('pictures') or []:
+                    description = (item.get('meta') or {}).get('description')
+                    if isinstance(description, dict):
+                        descriptions.add(description.get('text'))
+                    for annotation in item.get('annotations') or []:
+                        if annotation.get('kind') == 'description':
+                            descriptions.add(annotation.get('text'))
+                md_content = '\n'.join(line for line in md_content.split('\n') if not line.strip() or line.strip() not in descriptions)
             text = md_content or '<No text content found>'
 
             metadata = {'Content-Type': self.mime_type} if self.mime_type else {}
@@ -345,6 +368,7 @@ class Loader:
     def load(self, filename: str, file_content_type: str, file_path: str) -> list[Document]:
         loader = self._get_loader(filename, file_content_type, file_path)
         docs = loader.load()
+        self.previews = getattr(loader, 'previews', [])
         # ftfy's auto mode unescapes entities on every line before the first literal '<', rewriting the document.
         return [
             Document(
