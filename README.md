@@ -4,6 +4,18 @@
 >
 > This fork adds opt-in turn routing, access-checked figure previews and bounded recovery for invalid embeddings. All three are disabled by default.
 
+### Routing extensions · 公开扩展
+
+![只读问答和工具执行的两条路径](docs/showcase/routes.svg)
+
+| 模块 | 本分支的行为 |
+| --- | --- |
+| [意图分派](backend/open_webui/utils/intent_router.py) | 只读分支移除工具，分类超时或标签不明确时回退。执行分支沿用平台权限与审批流程。 |
+| [插图预览](backend/open_webui/retrieval/figure_index.py) | 从正文命中的来源查找插图，打开预览时重新核验权限和文件版本。 |
+| [异常向量恢复](backend/open_webui/retrieval/embedding_recovery.py) | 二分隔离数值异常的输入，在限定预算内清洗或拆分后重试。 |
+
+[配置和限制](docs/agent-routing.md) · [离线测试用例](test/test_agent_routing.py) · [合成输入回放截图](docs/showcase/checks.png)
+
 <p>Open WebUI is <a href="https://docs.openwebui.com/"><strong>a home for AI</strong></a>: an extensible, easy-to-use, self-hosted platform built to run entirely offline. Connect local models through Ollama or use OpenAI-compatible APIs for local and cloud models.</p>
 
 [English](README.md) |
